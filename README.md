@@ -37,10 +37,11 @@ py -3 scripts/build_article.py "稿件.md"
 
 命令检查正文和本地图片路径，生成同目录下的 `稿件.html` 和 `稿件_预览.html`。默认保护已有文件，确认可以重新生成两个 HTML 时加 `--force`。
 
-- 首个一级标题或仅含 `title` 的头部元数据用作平台标题。二级标题自动编号，三级标题显示为小节。需要逐字保留标题时加 `--no-numbering`，不会添加数字或结语标记。
+- 首个一级标题或仅含 `title` 的头部元数据用作平台标题。开头的 `> 引言` 或首个普通文字段落会排成 QUOTE 引言卡。以章节、图片等开头时，从后续文字段落摘取首句，原段保留。也可以使用 `--quote "一句开场引言"` 添加引言卡。二级标题自动编号，三级标题显示为小节。需要逐字保留标题时加 `--no-numbering`，不会添加数字或结语标记。
 - 支持引用、列表、表格、链接、代码、图片、加粗、删除线，以及简单的 `++下划线++`、`<u>下划线</u>` 和 `==高亮==`。独立图片的非空说明会成为图注。
 - 复杂布局、多字段元数据和嵌套标记需人工检查。原始 HTML 默认作为文字显示。需要定制时参照[组件库](references/theme-graphite-minimal.md)。
-- 用浏览器打开预览，桌面可切到 375px。点击“复制到公众号”后粘贴到编辑器。如果自动复制失败，直接按 Ctrl/⌘+C 复制已选中的正文。标题单独填写。**本地图要另行上传**，外链也要核对实际粘贴效果。
+- 用浏览器打开预览，桌面可切到 375px。点击“复制到公众号”后粘贴到编辑器。如果自动复制失败，直接按 Ctrl/⌘+C 复制已选中的正文。标题单独填写。**图文可一起复制**。若编辑器漏图，点击预览里的图片或“复制图片 N”，再到对应位置粘贴。
+- 预览会嵌入稿件目录及其子目录中的 PNG、JPEG、GIF、WebP，可以单文件分享。干净正文仍使用原路径。单图复制输出 PNG，动图只复制静态帧。外链保留原地址，受跨域限制时可右键复制图像。微信编辑器可能过滤图片，请核对粘贴结果，必要时使用原文件。
 
 已有干净的 HTML 正文片段时，直接运行以下命令。预览外壳含工具栏，不能用作校验输入。
 
@@ -49,11 +50,11 @@ py -3 scripts/validate_gzh_html.py "稿件.html"
 py -3 scripts/wrap_preview.py "稿件.html"
 ```
 
-校验器遇到错误返回 1，输入读取失败返回 2。使用 `--strict` 时警告也返回 1，包括本地图片上传提醒。预览脚本拒绝覆盖已有文件，可用第二个参数指定新文件名。
+校验器遇到错误返回 1，输入读取失败返回 2。使用 `--strict` 时警告也返回 1，包括图片粘贴检查提醒。预览脚本拒绝覆盖已有文件，可用第二个参数指定新文件名。
 
 ## 复现带图示例
 
-下载仓库后，用浏览器打开 [示例预览](examples/石墨极简_效果示例_预览.html)，保留旁边的 `images/` 目录。GitHub 在线文件页展示 HTML 源码。可编辑 [流程图输入](examples/sources/flow.json) 再运行以下命令。
+下载仓库后，用浏览器打开 [示例预览](examples/石墨极简_效果示例_预览.html)。示例预览已内嵌流程图，重新生成时需保留 `images/` 目录。GitHub 在线文件页展示 HTML 源码。可编辑 [流程图输入](examples/sources/flow.json) 再运行以下命令。
 
 ```powershell
 py -3 -m pip install "Pillow>=10"
@@ -61,7 +62,7 @@ py -3 scripts/draw_flow.py examples/sources/flow.json examples/images/flow.png -
 py -3 scripts/build_article.py examples/石墨极简_效果示例.md --force
 ```
 
-找不到中文字体时给绘图命令加 `--font "字体文件路径"`。可用 `py -3 -m unittest discover -s tests` 跑自动化测试，另有 `node tests/test_clipboard.cjs` 测试剪贴板回退逻辑。
+找不到中文字体时给绘图命令加 `--font "字体文件路径"`。可用 `py -3 -m unittest discover -s tests` 跑自动化测试，另有 `node tests/test_clipboard.cjs` 测试剪贴板回退逻辑。装有 Playwright 和 Chromium 时，运行 `node tests/test_preview.cjs` 可验证浏览器内粘贴和单图复制，测试会拦截剪贴板写入。
 
 ## 来源与许可
 

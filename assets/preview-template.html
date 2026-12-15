@@ -20,6 +20,11 @@
   main{max-width:709px;margin:24px auto 64px;background:white;padding:28px 16px;box-shadow:0 2px 12px #18181b08}
   main.mobile{max-width:375px;padding:20px 0}
   #summary{margin:0 10px 24px;color:#52525b;font-size:13px}
+  #imageTools{display:flex;gap:6px;flex-wrap:wrap;margin:0 10px 20px}
+  #imageTools:empty{display:none}
+  #imageTools button{padding:4px 10px;font-size:12px}
+  #gzh-content img{cursor:copy}
+  #gzh-content a img{cursor:pointer}
   #summary.bad{color:#9a3412}
   @media(max-width:500px){.tools{padding:10px}.brand{font-size:12px}.brand:before{display:none}button{padding:8px}main{margin:12px auto;padding:16px 0}#widthBtn{display:none}}
 </style>
@@ -35,6 +40,7 @@
 <div id="gzhToast" role="status" aria-live="polite"></div>
 <main>
   <p id="summary" role="status"></p>
+  <div id="imageTools"></div>
   <div id="gzh-content">
 <!--GZH_CONTENT-->
   </div>
@@ -45,22 +51,70 @@
     button.setAttribute('aria-pressed',String(mobile));
     button.textContent=mobile?'恢复桌面宽度':'手机预览 · 375px';
   }
+  async function imagePNG(img){
+    await img.decode();
+    if(img.src.startsWith('data:image/png;base64,')){
+      const bytes=atob(img.src.split(',')[1]);
+      return new Blob([Uint8Array.from(bytes,c=>c.charCodeAt(0))],{type:'image/png'});
+    }
+    // Cross-origin images can only be read when the host grants access.
+    let source=img;
+    if(/^https?:/i.test(img.src)){
+      source=new Image();
+      source.crossOrigin='anonymous';
+      source.src=img.src;
+      await source.decode();
+    }
+    const canvas=document.createElement('canvas');
+    canvas.width=source.naturalWidth;
+    canvas.height=source.naturalHeight;
+    canvas.getContext('2d').drawImage(source,0,0);
+    return new Promise((resolve,reject)=>{
+      canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('PNG conversion failed')),'image/png');
+    });
+  }
+  async function copyImage(img,index){
+    if(!img.complete||!img.naturalWidth){
+      gzhShowToast('第 '+index+' 张图尚未加载成功');
+      return;
+    }
+    try{
+      if(!navigator.clipboard||!window.ClipboardItem)throw new Error('Clipboard unavailable');
+      const item=new ClipboardItem({'image/png':imagePNG(img)});
+      await navigator.clipboard.write([item]);
+      gzhShowToast('第 '+index+' 张图已复制为 PNG，请粘贴到编辑器');
+    }catch(error){
+      gzhShowToast('浏览器或图片来源限制了复制，请右键图片选择“复制图像”');
+    }
+  }
   function inspectImages(){
     const images=Array.from(document.querySelectorAll('#gzh-content img'));
     const summary=document.getElementById('summary');
     if(!images.length){summary.hidden=true;return;}
     const refresh=()=>{
       const failed=images.flatMap((img,i)=>img.complete&&!img.naturalWidth?[i+1]:[]);
-      const local=images.filter(img=>!/^https?:/i.test(img.getAttribute('src'))).length;
+      const embedded=images.filter(img=>img.src.startsWith('data:image/')).length;
       const pending=images.filter(img=>!img.complete).length;
       const info=['共 '+images.length+' 张图'];
-      if(local)info.push(local+' 张本地图需另行上传');
+      if(embedded)info.push(embedded+' 张已内嵌');
+      info.push('可随正文复制，也可点击图片单独复制');
       if(pending)info.push(pending+' 张加载中');
       if(failed.length)info.push('第 '+failed.join('、')+' 张加载失败');
       summary.textContent=info.join(' · ');
       summary.classList.toggle('bad',failed.length>0);
     };
-    images.forEach(img=>{img.addEventListener('load',refresh);img.addEventListener('error',refresh);});
+    const tools=document.getElementById('imageTools');
+    images.forEach((img,i)=>{
+      const copy=()=>copyImage(img,i+1);
+      const button=document.createElement('button');
+      button.textContent='复制图片 '+(i+1);
+      button.title=img.alt||button.textContent;
+      button.addEventListener('click',copy);
+      tools.appendChild(button);
+      if(!img.closest('a'))img.addEventListener('click',copy);
+      img.addEventListener('load',refresh);
+      img.addEventListener('error',refresh);
+    });
     refresh();
   }
   document.addEventListener('DOMContentLoaded',inspectImages);
@@ -96,7 +150,7 @@
     btn.disabled=false;
     if(ok){
       sel.removeAllRanges();
-      gzhShowToast('正文已复制，请在公众号编辑器粘贴并检查图片');
+      gzhShowToast('正文已复制。粘贴后若有缺图，点击原图即可单独复制');
     }else{
       gzhShowToast('正文已选中，请按 Ctrl/⌘+C 手动复制');
     }

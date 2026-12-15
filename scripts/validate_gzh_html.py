@@ -140,7 +140,7 @@ def validate(html, name='<input>'):
     if checker.orange_count > 3:
         checker.errors.append(f'暖橙使用了 {checker.orange_count} 个元素，最多 3 个')
     if checker.local_images:
-        checker.warnings.append(f'本地图片 {len(checker.local_images)} 处，发布前请上传并替换：' + '、'.join(checker.local_images))
+        checker.warnings.append(f'本地图片 {len(checker.local_images)} 处，预览将内嵌图片，请核对粘贴效果：' + '、'.join(checker.local_images))
     if checker.remote_images:
         checker.warnings.append(f'外链图片 {checker.remote_images} 处，请检查加载和粘贴效果')
     return checker.errors, checker.warnings, checker.span_leaf_count

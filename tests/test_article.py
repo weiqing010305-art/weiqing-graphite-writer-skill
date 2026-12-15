@@ -22,6 +22,29 @@ class ArticleTests(unittest.TestCase):
         self.assertEqual(src.with_suffix(".html").read_text(encoding="utf-8"), body)
         self.assertEqual(src.with_name(src.stem + "_预览.html").read_text(encoding="utf-8"), page)
 
+    def test_opening_quote_is_unique_and_preserves_source(self):
+        for opening in ("> **开场**", "**开场**"):
+            _, body = render_markdown(f"# 标题\n\n{opening}\n\n正文。\n\n> 另一次引用", "稿件")
+            self.assertEqual(body.count(">QUOTE<"), 1)
+            self.assertEqual(body.count("开场"), 1)
+            self.assertLess(body.index(">QUOTE<"), body.index("开场"))
+            self.assertIn("<strong", body)
+            self.assertIn("border-left:3px", body)
+            self.assertEqual(validate(body)[:2], ([], []))
+
+    def test_heading_first_uses_an_excerpt_without_losing_original_paragraph(self):
+        _, body = render_markdown("## 第一节\n\n**先看这里。**再看示例。", "稿件")
+        self.assertLess(body.index(">QUOTE<"), body.index("第一节"))
+        self.assertEqual(body.count("先看这里。"), 2)
+        self.assertEqual(body.count("再看示例。"), 1)
+
+    def test_explicit_quote_for_image_or_heading_first(self):
+        for opening in ("## 章节", "![图](a.png)"):
+            _, body = render_markdown(opening, "稿件", quote="A < B")
+            self.assertIn(">QUOTE<", body)
+            self.assertIn("A &lt; B", body)
+            self.assertNotIn("作者", body)
+
     def test_title_numbering_and_untouched_text(self):
         title, body = render_markdown("# 标题\n\n## 01 原文\n\n保留,标点。\n\n## 结语\n\n完。", "稿")
         self.assertEqual(title, "标题")
@@ -31,7 +54,11 @@ class ArticleTests(unittest.TestCase):
         self.assertIn("∞", body)
         self.assertNotIn("我是", body)
         self.assertNotIn("点赞", body)
-        self.assertEqual(len(validate(body)[1]), 1)
+        # The original punctuation is preserved both in the excerpt and in the body.
+        errors, warnings, _ = validate(body)
+        self.assertFalse(errors)
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(all("保留,标点。" in item for item in warnings))
 
     def test_no_numbering_preserves_heading_text(self):
         _, body = render_markdown("## 前言\n\n## 02 正文\n\n## 结语", "稿", numbering=False)

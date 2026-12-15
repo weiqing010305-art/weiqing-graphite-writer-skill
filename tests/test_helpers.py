@@ -1,4 +1,5 @@
 """Regression checks for article preservation and validation boundaries."""
+import base64
 import html
 import re
 import subprocess
@@ -103,11 +104,37 @@ class PreviewTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 render_preview(content, 'x', self.template, source=src)
             (src.parent / 'a b.png').touch()
+            with self.assertRaises(ValueError):
+                render_preview(content, 'x', self.template, source=src)
+            original = (ROOT / 'examples/images/flow.png').read_bytes()
+            (src.parent / 'a b.png').write_bytes(original)
             page, warnings = render_preview(content, 'x', self.template, source=src)
-            self.assertIn(content, page)
+            encoded = re.search(r'src="data:image/png;base64,([^"]+)"', page)
+            self.assertEqual(base64.b64decode(encoded[1]), original)
+            self.assertNotIn('a%20b.png', page)
             self.assertTrue(warnings)
         remote = '<section><img src="https://example.com/a.png"></section>'
         self.assertTrue(render_preview(remote, 'x', self.template)[1])
+
+    def test_outside_files_never_embedded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            src = Path(folder) / 'docs/article.md'
+            src.parent.mkdir()
+            (src.parent.parent / 'private.png').write_bytes((ROOT / 'examples/images/flow.png').read_bytes())
+            with self.assertRaises(ValueError):
+                render_preview('<section><img src="%2e%2e/private.png"></section>',
+                               'x', self.template, source=src)
+
+    def test_multiple_images_leave_text_and_external_links_alone(self):
+        content = ('<section>\n<span leaf="">images/flow.png</span>'
+                   '<img alt="图 &amp; 表" src="images/flow.png"/>\n'
+                   '<img src="https://example.com/img.jpg">'
+                   "<img src='images/flow.png'></section>")
+        page, _ = render_preview(content, 'x', self.template, source=ROOT / 'examples/test.html')
+        self.assertEqual(page.count('src="data:image/png;base64,'), 2)
+        self.assertIn('alt="图 &amp; 表"', page)
+        self.assertIn('src="https://example.com/img.jpg"', page)
+        self.assertIn('>images/flow.png</span>', page)
 
     def test_output_never_overwrites_source_or_existing_preview(self):
         script = str(ROOT / 'scripts/wrap_preview.py')

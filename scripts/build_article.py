@@ -105,7 +105,16 @@ def heading(node, number, last):
             f'{badge}<h3 style="font-size:20px;color:#27272A;line-height:1.4;margin:0;">{title}</h3></section>')
 
 
-def block(node, first=False):
+def quote_card(inner):
+    return ('<section style="margin:12px 0 32px;padding:24px 18px 2px;'
+            'border-top:1px solid #E4E4E7;border-bottom:1px solid #E4E4E7;'
+            'font-size:18px;font-weight:700;line-height:1.7;color:#27272A;">'
+            '<p style="font-size:11px;color:#71717A;font-weight:500;letter-spacing:3px;'
+            'margin:0 0 14px;"><span leaf="">QUOTE</span></p>'
+            f'{inner}</section>')
+
+
+def block(node):
     kind = node.type
     if kind == "paragraph":
         line = node.children[0]
@@ -126,10 +135,8 @@ def block(node, first=False):
         return heading(node, 0, False)
     inner = "".join(block(child) for child in node.children)
     if kind == "blockquote":
-        style = ("border-top:1px solid #E4E4E7;border-bottom:1px solid #E4E4E7;"
-                 "font-size:18px;font-weight:700;padding:24px 16px 2px;" if first else
-                 "border-left:3px solid #52525B;padding:0 0 0 18px;")
-        return f'<section style="color:#27272A;margin:16px 0 30px;{style}">{inner}</section>'
+        return ('<section style="color:#27272A;margin:16px 0 30px;'
+                f'border-left:3px solid #52525B;padding:0 0 0 18px;">{inner}</section>')
     if kind in {"ordered_list", "bullet_list"}:
         start = f' start="{int(node.attrGet("start") or 1)}"' if kind == "ordered_list" else ""
         return f'<{node.tag}{start} style="padding-left:24px;margin:0 0 22px;">{inner}</{node.tag}>'
@@ -147,7 +154,32 @@ def block(node, first=False):
     raise ValueError(f"未支持的结构 {kind}")
 
 
-def render_markdown(source, fallback_title, *, numbering=True):
+def opening_quote(nodes, quote):
+    """Consume a leading paragraph or quote, never move text out of a later section."""
+    if quote and quote.strip():
+        return quote_card(f'<p style="margin:0 0 22px;">{leaf(quote.strip())}</p>')
+    if nodes and nodes[0].type == "blockquote" and plain(nodes[0]).strip():
+        return quote_card("".join(block(child) for child in nodes.pop(0).children))
+    for index, node in enumerate(nodes):
+        if node.type != "paragraph" or any(child.type == "image" for child in node.walk()):
+            continue
+        text = plain(node).strip()
+        if not text:
+            continue
+        if index == 0:
+            return quote_card(block(nodes.pop(0)))
+        # A chapter or figure comes first. Pull an intact sentence from the
+        # article as an excerpt and keep its original paragraph in context.
+        if any(child.type == "code_inline" for child in node.walk()):
+            continue
+        text = MARKS.sub(lambda m: m[2] or m[3], text)
+        end = re.search(r'[。！？][”’」』]*|[.!?]["\u201d]*(?=\s|$)', text)
+        sentence = text[:end.end()] if end else text
+        return quote_card(f'<p style="margin:0 0 22px;">{leaf(sentence)}</p>')
+    return ""
+
+
+def render_markdown(source, fallback_title, *, numbering=True, quote=None):
     # Only a single title field is metadata here. Never drop arbitrary front matter.
     meta = re.match(r"\A---\n[ \t]*title:[ \t]+([^\n]+)\n---(?:\n|$)", source)
     title = fallback_title
@@ -161,13 +193,14 @@ def render_markdown(source, fallback_title, *, numbering=True):
             title = plain(nodes.pop(0))
     total = sum(node.type == "heading" and node.tag == "h2" for node in nodes)
     number = 0
-    parts = []
-    for i, node in enumerate(nodes):
+    lead = opening_quote(nodes, quote)
+    parts = [lead] if lead else []
+    for node in nodes:
         if node.type == "heading" and node.tag == "h2":
             number += 1
             parts.append(heading(node, number if numbering else 0, number == total))
         else:
-            parts.append(block(node, first=(i == 0)))
+            parts.append(block(node))
     return title, f'<section style="{BASE}">\n' + "\n".join(parts) + "\n</section>\n"
 
 
@@ -175,6 +208,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("source", type=Path, help="UTF-8 Markdown 稿件")
     ap.add_argument("--no-numbering", action="store_true", help="保留原有章节标题，不添加数字或结语标记")
+    ap.add_argument("--quote", help="指定开头引言，适合以章节或图片起稿的文章")
     ap.add_argument("--force", action="store_true", help="替换已有的同名 HTML 产物")
     args = ap.parse_args()
     src = args.source.resolve()
@@ -187,7 +221,7 @@ def main():
             if path.is_symlink() or (path.exists() and (not args.force or path.samefile(src))):
                 raise ValueError(f"无法覆盖 {path}，请确认文件名或使用 --force 更新产物")
         title, content = render_markdown(
-            src.read_text(encoding="utf-8-sig"), src.stem, numbering=not args.no_numbering
+            src.read_text(encoding="utf-8-sig"), src.stem, numbering=not args.no_numbering, quote=args.quote
         )
         page, warnings = render_preview(content, title, load_template(), source=src)
         for path, text in [(body, content), (preview, page)]:

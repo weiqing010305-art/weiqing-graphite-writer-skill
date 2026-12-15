@@ -1,10 +1,68 @@
 #!/usr/bin/env python3
 """Wrap a validated section fragment in the local copy preview."""
 import argparse
+import base64
 import html
+from html.parser import HTMLParser
+from urllib.parse import unquote, urlsplit
 import sys
 from pathlib import Path
 from validate_gzh_html import validate
+
+
+def image_uri(path):
+    data = path.read_bytes()
+    if data.startswith(b'\x89PNG\r\n\x1a\n'):
+        mime = 'png'
+    elif data.startswith(b'\xff\xd8\xff'):
+        mime = 'jpeg'
+    elif data.startswith((b'GIF87a', b'GIF89a')):
+        mime = 'gif'
+    elif data.startswith(b'RIFF') and data[8:12] == b'WEBP':
+        mime = 'webp'
+    else:
+        raise ValueError(f'{path.name} 不是受支持的 PNG、JPEG、GIF 或 WebP 图片')
+    return f'data:image/{mime};base64,' + base64.b64encode(data).decode('ascii')
+
+
+class PreviewImages(HTMLParser):
+    """Replace only local img elements, leaving all other source bytes intact."""
+
+    def __init__(self, content, source):
+        super().__init__()
+        self.root = Path(source).resolve().parent
+        self.content = content
+        self.offsets = [0]
+        for line in content.split('\n'):
+            self.offsets.append(self.offsets[-1] + len(line) + 1)
+        self.parts = []
+        self.cursor = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag != 'img':
+            return
+        url = urlsplit(dict(attrs)['src'].strip())
+        if url.scheme in ('http', 'https'):
+            return
+        path = (self.root / unquote(url.path)).resolve()
+        if not path.is_relative_to(self.root):
+            raise ValueError('请将本地图片放到稿件目录或其子目录，再用相对路径引用')
+        uri = image_uri(path)
+        line, column = self.getpos()
+        start = self.offsets[line - 1] + column
+        self.parts.append(self.content[self.cursor:start])
+        self.cursor = start + len(self.get_starttag_text())
+        fields = []
+        for key, value in attrs:
+            if key == 'src':
+                value = uri
+            fields.append(key if value is None else f'{key}="{html.escape(value)}"')
+        self.parts.append('<img ' + ' '.join(fields) + '>')
+
+    def embed(self):
+        self.feed(self.content)
+        self.close()
+        return ''.join(self.parts) + self.content[self.cursor:]
 
 
 def render_preview(content, title, template, *, source='<input>'):
@@ -16,7 +74,8 @@ def render_preview(content, title, template, *, source='<input>'):
     # Replace template slots before inserting user content: literal {{TITLE}}
     # inside the article must never be rewritten.
     page = template.replace('{{TITLE}}', html.escape(title, quote=True))
-    return page.replace('<!--GZH_CONTENT-->', content), warnings
+    embedded = PreviewImages(content, source).embed()
+    return page.replace('<!--GZH_CONTENT-->', embedded), warnings
 
 
 def load_template():
