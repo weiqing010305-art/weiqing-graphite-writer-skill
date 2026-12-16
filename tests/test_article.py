@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from build_article import render_markdown
+from build_article import render_markdown, parse_article, cover_copy
 from validate_gzh_html import validate
 from wrap_preview import load_template, render_preview
 
@@ -17,7 +17,8 @@ class ArticleTests(unittest.TestCase):
     def test_checked_in_example_is_reproducible(self):
         src = ROOT / "examples/石墨极简_效果示例.md"
         title, body = render_markdown(src.read_text(encoding="utf-8"), src.stem)
-        page, warnings = render_preview(body, title, load_template(), source=src)
+        cover = src.with_name(src.stem + "_封面.png").read_bytes()
+        page, warnings = render_preview(body, title, load_template(), source=src, cover=cover)
         self.assertEqual(len(warnings), 1)
         self.assertEqual(src.with_suffix(".html").read_text(encoding="utf-8"), body)
         self.assertEqual(src.with_name(src.stem + "_预览.html").read_text(encoding="utf-8"), page)
@@ -111,6 +112,42 @@ class ArticleTests(unittest.TestCase):
             self.assertEqual(build("--force"), 0)
             self.assertIn("原文", body.read_text(encoding="utf-8"))
             self.assertIn("原文", preview.read_text(encoding="utf-8"))
+
+    def test_cover_text_uses_article_and_ignores_formatting(self):
+        title, nodes = parse_article("# **深度阅读**\n\n> 引言\n\n## ++选书++\n\n## 复盘", "")
+        self.assertEqual(cover_copy(title, nodes), ("深度阅读", ["选书", "复盘"]))
+        self.assertEqual(cover_copy(title, nodes, "新标题")[0], "新标题")
+        title, nodes = parse_article("第一句话。第二句话。", "")
+        self.assertEqual(cover_copy(title, nodes)[0], "第一句话。")
+
+    def test_cover_generation_and_separation(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as folder:
+            src = Path(folder) / "文章.md"
+            src.write_text("# 测试稿\n\n> 原文。\n\n## 第一节\n\n内容。", encoding="utf-8")
+            cmd = [sys.executable, ROOT / "scripts/build_article.py", src]
+            cover = src.with_name("文章_封面.png")
+            preview = src.with_name("文章_预览.html")
+            cover.write_bytes(b"original")
+            self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            self.assertEqual(cover.read_bytes(), b"original")
+            self.assertFalse(preview.exists())
+            subprocess.run(cmd + ["--no-cover"], capture_output=True, check=True)
+            self.assertNotIn('id="coverImage"', preview.read_text(encoding="utf-8"))
+            self.assertEqual(cover.read_bytes(), b"original")
+            subprocess.run(cmd + ["--force"], capture_output=True, check=True)
+            with Image.open(cover) as image:
+                self.assertEqual(image.size, (1880, 800))
+                self.assertEqual(image.width * 20, image.height * 47)
+            self.assertIn('id="coverImage"', preview.read_text(encoding="utf-8"))
+            body = src.with_suffix(".html").read_text(encoding="utf-8")
+            self.assertNotIn("coverImage", body)
+            self.assertIn(">QUOTE<", body)
+
+    def test_non_wide_image_rejected_as_cover(self):
+        with self.assertRaises(ValueError):
+            render_preview('<section><span leaf="">正文</span></section>', '稿件',
+                           load_template(), cover=(ROOT / 'examples/images/flow.png').read_bytes())
 
     def test_flow_input_and_overflow(self):
         try:

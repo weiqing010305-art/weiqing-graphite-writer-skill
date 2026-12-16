@@ -1,8 +1,10 @@
 # 公众号写作与石墨极简排版
 
-`weiqing-graphite-writer` 把公众号写作、图表和排版放在同一个 Skill 里。给主题可以写新稿，给现成文章可以按要求润色或只排版。已有 Markdown 时，也可以直接用命令生成正文和可复制预览。
+`weiqing-graphite-writer` 把公众号写作、封面、图表和排版放在同一个 Skill 里。给主题可以写新稿，给现成文章可以按要求润色或只排版。已有 Markdown 时，也可以直接用命令生成正文和可复制预览。
 
 [查看示例源稿](examples/石墨极简_效果示例.md) · [查看生成的正文](examples/石墨极简_效果示例.html) · [阅读 Skill](SKILL.md)
+
+![公众号配图，手机上看得清吗？](examples/石墨极简_效果示例_封面.png)
 
 ## 安装
 
@@ -15,7 +17,7 @@ Set-Location -LiteralPath $skill
 py -3 -m pip install -r requirements.txt
 ```
 
-已有同名目录时先保留本地修改。Git 安装可在该目录运行 `git pull --ff-only`，然后更新依赖。校验和预览已有 HTML 只用 Python 标准库。Markdown 排版依赖 markdown-it-py，绘制流程图另需 Pillow。
+已有同名目录时先保留本地修改。Git 安装可在该目录运行 `git pull --ff-only`，然后更新依赖。校验和预览已有 HTML 只用 Python 标准库。依赖清单包含 Markdown 解析器 markdown-it-py 和用于绘制封面、流程图的 Pillow。
 
 ## 直接让助手处理
 
@@ -35,7 +37,17 @@ Word、PDF 和纯文本由助手先整理成 Markdown。新写的常规长文默
 py -3 scripts/build_article.py "稿件.md"
 ```
 
-命令检查正文和本地图片路径，生成同目录下的 `稿件.html` 和 `稿件_预览.html`。默认保护已有文件，确认可以重新生成两个 HTML 时加 `--force`。
+命令检查正文和本地图片路径，生成同目录下的 `稿件_封面.png`、`稿件.html` 和 `稿件_预览.html`。默认保护已有文件，确认可以重新生成所有产物时加 `--force`。
+
+### 2.35∶1 公众号封面
+
+封面固定为 **1880 × 800 像素**。预览顶部可单独复制或下载，点击“复制到公众号”时正文仍以 QUOTE 开篇。
+
+- 让助手写稿时，它会根据主题和正文选择封面文案与插画。生图工具不可用时可交付文字版。
+- 单独运行脚本时，默认从标题、章节或开场句取材生成文字封面。用 `--cover-title` 指定短标题，用 `--cover-art` 加入主题插画，推荐白底方图。脚本不会联网生成插画。
+- 使用 `--font "字体文件路径"` 指定中文字体。无需封面时用 `--no-cover`。已有正文 HTML 时，`wrap_preview.py` 可通过 `--cover "封面.png"` 加载同一比例的封面。
+
+### 正文和预览
 
 - 首个一级标题或仅含 `title` 的头部元数据用作平台标题。开头的 `> 引言` 或首个普通文字段落会排成 QUOTE 引言卡。以章节、图片等开头时，从后续文字段落摘取首句，原段保留。也可以使用 `--quote "一句开场引言"` 添加引言卡。二级标题自动编号，三级标题显示为小节。需要逐字保留标题时加 `--no-numbering`，不会添加数字或结语标记。
 - 支持引用、列表、表格、链接、代码、图片、加粗、删除线，以及简单的 `++下划线++`、`<u>下划线</u>` 和 `==高亮==`。独立图片的非空说明会成为图注。
@@ -54,12 +66,11 @@ py -3 scripts/wrap_preview.py "稿件.html"
 
 ## 复现带图示例
 
-下载仓库后，用浏览器打开 [示例预览](examples/石墨极简_效果示例_预览.html)。示例预览已内嵌流程图，重新生成时需保留 `images/` 目录。GitHub 在线文件页展示 HTML 源码。可编辑 [流程图输入](examples/sources/flow.json) 再运行以下命令。
+下载仓库后，用浏览器打开 [示例预览](examples/石墨极简_效果示例_预览.html)。示例预览已内嵌封面和流程图，重新生成时需保留 `images/` 和 `sources/` 目录。GitHub 在线文件页展示 HTML 源码。可编辑 [流程图输入](examples/sources/flow.json) 再运行以下命令。
 
 ```powershell
-py -3 -m pip install "Pillow>=10"
 py -3 scripts/draw_flow.py examples/sources/flow.json examples/images/flow.png --force
-py -3 scripts/build_article.py examples/石墨极简_效果示例.md --force
+py -3 scripts/build_article.py examples/石墨极简_效果示例.md --cover-title "公众号配图，手机上看得清吗？" --cover-art examples/sources/cover-art.png --force
 ```
 
 找不到中文字体时给绘图命令加 `--font "字体文件路径"`。可用 `py -3 -m unittest discover -s tests` 跑自动化测试，另有 `node tests/test_clipboard.cjs` 测试剪贴板回退逻辑。装有 Playwright 和 Chromium 时，运行 `node tests/test_preview.cjs` 可验证浏览器内粘贴和单图复制，测试会拦截剪贴板写入。

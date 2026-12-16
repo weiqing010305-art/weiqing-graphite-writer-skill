@@ -179,7 +179,7 @@ def opening_quote(nodes, quote):
     return ""
 
 
-def render_markdown(source, fallback_title, *, numbering=True, quote=None):
+def parse_article(source, fallback_title):
     # Only a single title field is metadata here. Never drop arbitrary front matter.
     meta = re.match(r"\A---\n[ \t]*title:[ \t]+([^\n]+)\n---(?:\n|$)", source)
     title = fallback_title
@@ -191,6 +191,28 @@ def render_markdown(source, fallback_title, *, numbering=True, quote=None):
     if nodes and nodes[0].type == "heading" and nodes[0].tag == "h1":
         if not meta or plain(nodes[0]) == title:
             title = plain(nodes.pop(0))
+    return title, nodes
+
+
+def cover_copy(title, nodes, custom_title=None):
+    def clean(text):
+        return MARKS.sub(lambda m: m[2] or m[3], text).strip()
+
+    headings = [clean(plain(n)) for n in nodes if n.type == "heading" and n.tag == "h2"]
+    opener = next((clean(plain(n)) for n in nodes if n.type in ("paragraph", "blockquote")
+                   and not any(child.type in ("image", "code_inline") for child in n.walk())), "")
+    first_sentence = re.split(r"(?<=[。！？])", opener, maxsplit=1)[0]
+    headline = custom_title or clean(title) or (headings[0] if headings else first_sentence)
+    return headline, headings or [first_sentence]
+
+
+def render_markdown(source, fallback_title, *, numbering=True, quote=None):
+    title, nodes = parse_article(source, fallback_title)
+    return title, render_body(nodes, numbering, quote)
+
+
+def render_body(nodes, numbering, quote):
+    nodes = list(nodes)
     total = sum(node.type == "heading" and node.tag == "h2" for node in nodes)
     number = 0
     lead = opening_quote(nodes, quote)
@@ -201,7 +223,7 @@ def render_markdown(source, fallback_title, *, numbering=True, quote=None):
             parts.append(heading(node, number if numbering else 0, number == total))
         else:
             parts.append(block(node))
-    return title, f'<section style="{BASE}">\n' + "\n".join(parts) + "\n</section>\n"
+    return f'<section style="{BASE}">\n' + "\n".join(parts) + "\n</section>\n"
 
 
 def main():
@@ -209,28 +231,47 @@ def main():
     ap.add_argument("source", type=Path, help="UTF-8 Markdown 稿件")
     ap.add_argument("--no-numbering", action="store_true", help="保留原有章节标题，不添加数字或结语标记")
     ap.add_argument("--quote", help="指定开头引言，适合以章节或图片起稿的文章")
-    ap.add_argument("--force", action="store_true", help="替换已有的同名 HTML 产物")
+    ap.add_argument("--cover-title", help="只用于封面的短标题")
+    ap.add_argument("--cover-art", type=Path, help="与主题相关的方形插画")
+    ap.add_argument("--font", type=Path, help="封面中文字体文件")
+    ap.add_argument("--no-cover", action="store_true", help="跳过封面")
+    ap.add_argument("--force", action="store_true", help="替换已有的同名产物")
     args = ap.parse_args()
+    if args.no_cover and (args.cover_title or args.cover_art or args.font):
+        ap.error("--no-cover 不能与封面参数一起使用")
     src = args.source.resolve()
     if src.suffix.lower() not in {".md", ".markdown"}:
         ap.error("请提供 .md 或 .markdown 文件")
     body = src.with_suffix(".html")
     preview = src.with_name(src.stem + "_预览.html")
+    cover = src.with_name(src.stem + "_封面.png")
+    outputs = [body, preview] if args.no_cover else [body, preview, cover]
+    inputs = [src] + [p for p in (args.cover_art, args.font) if p]
     try:
-        for path in (body, preview):
-            if path.is_symlink() or (path.exists() and (not args.force or path.samefile(src))):
+        for path in outputs:
+            if path.is_symlink() or (path.exists() and (not args.force or any(path.samefile(p) for p in inputs))):
                 raise ValueError(f"无法覆盖 {path}，请确认文件名或使用 --force 更新产物")
-        title, content = render_markdown(
-            src.read_text(encoding="utf-8-sig"), src.stem, numbering=not args.no_numbering, quote=args.quote
-        )
-        page, warnings = render_preview(content, title, load_template(), source=src)
-        for path, text in [(body, content), (preview, page)]:
-            with path.open("w" if args.force else "x", encoding="utf-8", newline="\n") as out:
-                out.write(text)
+        title, nodes = parse_article(src.read_text(encoding="utf-8-sig"), "")
+        content = render_body(nodes, not args.no_numbering, args.quote)
+        png = None
+        if not args.no_cover:
+            from cover import draw_cover
+            headline, topics = cover_copy(title, nodes, args.cover_title)
+            png = draw_cover(headline or src.stem, topics, art=args.cover_art, font=args.font)
+        title = title or src.stem
+        page, warnings = render_preview(content, title, load_template(), source=src, cover=png)
+        for path, data in [(body, content.encode()), (preview, page.encode()), (cover, png)]:
+            if data is not None:
+                with path.open("wb" if args.force else "xb") as out:
+                    out.write(data)
+    except ImportError:
+        ap.error("封面需要 Pillow，请运行 python -m pip install -r requirements.txt")
     except (OSError, ValueError) as exc:
         print(f"生成失败：{exc}", file=sys.stderr)
         return 1
     print(f"标题：{title}\n正文：{body}\n预览：{preview}\nERROR=0 WARNING={len(warnings)}")
+    if png:
+        print(f"封面：{cover}（1880 × 800，2.35∶1）")
     for warning in warnings:
         print("WARNING: " + warning)
     return 0

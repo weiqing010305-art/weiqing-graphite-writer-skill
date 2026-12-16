@@ -19,6 +19,11 @@
   #gzhToast.show{opacity:1}
   main{max-width:709px;margin:24px auto 64px;background:white;padding:28px 16px;box-shadow:0 2px 12px #18181b08}
   main.mobile{max-width:375px;padding:20px 0}
+  #cover{margin:0 10px 22px;border-bottom:1px solid #e4e4e7}
+  #coverImage{display:block;width:100%;height:auto;cursor:copy}
+  #cover div{display:flex;align-items:center;gap:6px;margin:12px 0 18px;flex-wrap:wrap;font-size:12px;color:#52525b}
+  #cover span{margin-right:auto}
+  #cover button{font-size:12px;padding:4px 8px}
   #summary{margin:0 10px 24px;color:#52525b;font-size:13px}
   #imageTools{display:flex;gap:6px;flex-wrap:wrap;margin:0 10px 20px}
   #imageTools:empty{display:none}
@@ -39,6 +44,7 @@
 </header>
 <div id="gzhToast" role="status" aria-live="polite"></div>
 <main>
+  <!--GZH_COVER-->
   <p id="summary" role="status"></p>
   <div id="imageTools"></div>
   <div id="gzh-content">
@@ -74,20 +80,33 @@
     });
   }
   async function copyImage(img,index){
+    const label=index?'第 '+index+' 张图':'封面';
     if(!img.complete||!img.naturalWidth){
-      gzhShowToast('第 '+index+' 张图尚未加载成功');
+      gzhShowToast(label+'尚未加载成功');
       return;
     }
     try{
       if(!navigator.clipboard||!window.ClipboardItem)throw new Error('Clipboard unavailable');
       const item=new ClipboardItem({'image/png':imagePNG(img)});
       await navigator.clipboard.write([item]);
-      gzhShowToast('第 '+index+' 张图已复制为 PNG，请粘贴到编辑器');
+      gzhShowToast(label+'已复制为 PNG，请粘贴到编辑器');
     }catch(error){
       gzhShowToast('浏览器或图片来源限制了复制，请右键图片选择“复制图像”');
     }
   }
   function inspectImages(){
+    const cover=document.getElementById('coverImage');
+    if(cover){
+      const copy=()=>copyImage(cover,0);
+      cover.addEventListener('click',copy);
+      document.getElementById('copyCover').addEventListener('click',copy);
+      document.getElementById('saveCover').addEventListener('click',()=>{
+        const link=document.createElement('a');
+        link.href=cover.src;
+        link.download=document.title.replace(/ · 公众号排版预览$/,'')+'_封面.png';
+        link.click();
+      });
+    }
     const images=Array.from(document.querySelectorAll('#gzh-content img'));
     const summary=document.getElementById('summary');
     if(!images.length){summary.hidden=true;return;}

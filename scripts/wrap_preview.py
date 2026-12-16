@@ -65,7 +65,7 @@ class PreviewImages(HTMLParser):
         return ''.join(self.parts) + self.content[self.cursor:]
 
 
-def render_preview(content, title, template, *, source='<input>'):
+def render_preview(content, title, template, *, source='<input>', cover=None):
     errors, warnings, _ = validate(content, source)
     if errors:
         raise ValueError('正文校验失败：' + '；'.join(errors))
@@ -74,6 +74,21 @@ def render_preview(content, title, template, *, source='<input>'):
     # Replace template slots before inserting user content: literal {{TITLE}}
     # inside the article must never be rewritten.
     page = template.replace('{{TITLE}}', html.escape(title, quote=True))
+    panel = ""
+    if cover is not None:
+        if template.count('<!--GZH_COVER-->') != 1:
+            raise ValueError('预览模板缺少或重复封面插槽')
+        if not cover.startswith(b"\x89PNG\r\n\x1a\n") or len(cover) < 24:
+            raise ValueError("请提供 PNG 格式封面")
+        width, height = int.from_bytes(cover[16:20], "big"), int.from_bytes(cover[20:24], "big")
+        if not width or width * 20 != height * 47:
+            raise ValueError("封面宽高比必须为 2.35∶1")
+        uri = "data:image/png;base64," + base64.b64encode(cover).decode("ascii")
+        panel = (f'<aside id="cover"><img id="coverImage" src="{uri}" alt="公众号封面">'
+                 f'<div><span>封面 · {width} × {height}</span>'
+                 '<button id="copyCover">复制封面</button>'
+                 '<button id="saveCover">下载封面</button></div></aside>')
+    page = page.replace("<!--GZH_COVER-->", panel)
     embedded = PreviewImages(content, source).embed()
     return page.replace('<!--GZH_CONTENT-->', embedded), warnings
 
@@ -87,6 +102,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('file', type=Path)
     ap.add_argument('output', nargs='?', type=Path)
+    ap.add_argument('--cover', type=Path, help='独立的 2.35∶1 PNG 封面')
     args = ap.parse_args()
     src = args.file.resolve()
     out = (args.output or src.with_name(src.stem + '_预览.html')).resolve()
@@ -97,7 +113,8 @@ def main():
     try:
         content = src.read_text(encoding='utf-8-sig').strip()
         template = load_template()
-        page, warnings = render_preview(content, src.stem, template, source=src)
+        page, warnings = render_preview(content, src.stem, template, source=src,
+                                        cover=args.cover.read_bytes() if args.cover else None)
         # Relative images and links resolve relative to their original article.
         if out.parent != src.parent and any(x in content.lower() for x in ('src', 'href')):
             raise ValueError('预览须与正文位于同一目录，以保留相对图片和链接')

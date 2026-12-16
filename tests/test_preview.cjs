@@ -13,8 +13,16 @@ async function check(page) {
   await page.click('#widthBtn');
   assert.equal(await page.locator('main').evaluate(el => el.offsetWidth), 375);
   assert.match(await page.locator('#gzh-content').innerText(), /^QUOTE/);
+  const png = fs.readFileSync(path.join(root, '石墨极简_效果示例_封面.png'));
+  assert.deepEqual(await page.locator('#coverImage').evaluate(img => [img.naturalWidth, img.naturalHeight]), [1880, 800]);
+  assert.equal(await page.locator('#gzh-content img').count(), 1);
+  const download = page.waitForEvent('download');
+  await page.click('#saveCover');
+  assert(fs.readFileSync(await (await download).path()).equals(png));
   if (process.env.PREVIEW_SCREENSHOT) {
-    await page.locator('main').screenshot({path: process.env.PREVIEW_SCREENSHOT});
+    await page.setViewportSize({width: 375, height: 840});
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({path: process.env.PREVIEW_SCREENSHOT});
   }
   for (const width of [375, 320, 1200]) {
     await page.setViewportSize({width, height: 850});
@@ -61,10 +69,19 @@ async function check(page) {
     }
     return true;
   }, original));
+  await page.click('#copyCover');
+  await page.waitForFunction(() => window.writes.length === 4);
+  assert(await page.evaluate(async () => {
+    const data = window.writes[3]['image/png'];
+    const original = await (await fetch(document.querySelector('#coverImage').src)).blob();
+    const bytes = new Uint8Array(await original.arrayBuffer());
+    const actual = new Uint8Array(await data.arrayBuffer());
+    return actual.length === bytes.length && actual.every((x, i) => x === bytes[i]);
+  }));
   await page.evaluate(() => {window.denyWrite = true;});
   await page.click('#imageTools button');
   await page.waitForFunction(() => document.querySelector('#gzhToast').innerText.includes('右键'));
-  await page.evaluate(() => {document.images[0].src = 'missing.png';});
+  await page.evaluate(() => {document.querySelector('#gzh-content img').src = 'missing.png';});
   await page.waitForFunction(() => document.querySelector('#summary').classList.contains('bad'));
   assert.deepEqual(errors, []);
   console.log('Browser checks passed: QUOTE, layout, rich paste, PNG bytes, denied and missing image');
